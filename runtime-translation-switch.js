@@ -174,6 +174,7 @@
   function switchDataset(payload) {
     if (hasActiveSession()) throw new Error('End the active study session before changing Bible versions.');
     const nextMeta = normalizeMeta(payload);
+    if(window.TMS60Account && nextMeta.id!==window.TMS60Account.translationId)throw new Error('A different Bible version requires a fresh account scope.');
     const nextVerses = normalizeVerses(payload?.verses);
     const previousView = document.documentElement.dataset.view || 'home';
     const previous = {
@@ -275,7 +276,13 @@
   // post-load initialization task.
   publishTranslationMeta(currentMeta);
 
-  window.TMSRuntimeTranslation = Object.freeze({ initialize, switchDataset, inspect });
+  function prepareColdSwitch(){
+    if(hasActiveSession())return false;
+    if(storageWriteBlocked)return Boolean(rawGet());
+    if(!rawSet(JSON.stringify(state)))return false;
+    clearTimeout(saveTimer);saveTimer=null;return true;
+  }
+  window.TMSRuntimeTranslation = Object.freeze({ initialize, switchDataset, inspect, prepareColdSwitch });
   window.__TMS60_P25_RUNTIME_TRANSLATION__ = MARKER;
   window.__TMS60_P27_BACKUP_IDENTITY__ = BACKUP_MARKER;
 })();
