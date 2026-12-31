@@ -334,7 +334,7 @@
     root.querySelector('.page-head')?.remove();
     root.querySelector('.study-toolbar')?.remove();
     root.querySelector('.study-meta')?.remove();
-    root.querySelectorAll('.prompt-ref').forEach(el => el.remove());
+    if(currentTask.mode==='reference')root.querySelectorAll('.prompt-ref').forEach(el => el.remove());
     root.querySelectorAll('.prompt').forEach(el => el.classList.add('prompt-compact'));
 
     if (currentTask.mode === 'reference') {
