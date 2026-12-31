@@ -19,6 +19,20 @@ check('sanitize and idempotent merge retain synthetic progress/events',()=>{run(
 check('protected newer save preserved',()=>{run('state=defaultState(); const future=deepClone(state); future.version=99; localStorage.setItem(KEY,JSON.stringify(future));load();');assert.equal(run('storageWriteBlocked'),true);assert.equal(run('save()'),false);assert.equal(run('JSON.parse(localStorage.getItem(KEY)).version'),99)});
 check('malformed save protected',()=>{run('localStorage.setItem(KEY,"{bad");load()');assert.equal(run('storageWriteBlocked'),true);assert.equal(run('save()'),false);assert.equal(run('localStorage.getItem(KEY)'),'{bad')});
 check('seven edition identities and exact Hub routing',()=>{const t=vm.createContext({window:{},document,localStorage,URL,console});vm.runInContext(read('translations.js'),t);const list=t.window.TMSVersions.list();assert.equal(list.length,7);assert.equal(new Set(list.map(x=>x.saveKey)).size,7);vm.runInContext(read('hub-entry.js'),t);for(const x of list){assert.equal(t.window.TMSHubEntry.parse('#hub='+x.id+':60:wording').translation,x.id)}assert.equal(t.window.TMSHubEntry.parse('#hub=wrong:60:wording'),null)});
+if(!baseline)check('Today renders a single primary session action',()=>{
+ const home={innerHTML:''};document.getElementById=id=>id==='view-home'?home:null;
+ run('storageWriteBlocked=false;state=defaultState();session=emptySession();renderHome()');
+ assert.equal((home.innerHTML.match(/data-action="start-guided"/g)||[]).length,1);
+ assert.match(home.innerHTML,/Learning tasks/);assert.match(home.innerHTML,/Last 7 days/);
+ document.getElementById=()=>null;
+});
+function referenceLeak(){
+ run('state=defaultState();session=emptySession()');
+ const question=run('renderExercise({mode:"reference"},VERSES[0])');
+ assert.equal(question.includes(run('VERSES[0].reference')),baseline);
+ if(baseline)console.log('REPRODUCED reference question exposes answer in placeholder');
+}
+if(baseline)referenceLeak();else check('reference exercise does not include actual reference in its question',referenceLeak);
 async function race(){const source=read('account-sync.js'),fn=source.slice(source.indexOf('  async function runSyncAttempt'),source.indexOf('  async function performSync'));const cx=vm.createContext({console,structuredClone});vm.runInContext(`let state={events:['initial']},KEY='esv',active=false,pendingAutoSync=false;const sanitizeState=x=>structuredClone(x),hasActiveSession=()=>active,validateRemoteState=x=>x.state,mergeStates=(a,b)=>({events:[...new Set([...a.events,...b.events])]}),persistMergedLocal=x=>{state=x},pullRemote=async()=>{state.events.push('in-flight');return {revision:1,state:{events:['remote']}}},updateRemoteCas=async()=>2; `+fn,cx);await vm.runInContext('runSyncAttempt("user",()=>true)',cx);const got=vm.runInContext('state.events',cx);assert.equal(got.includes('in-flight'),!baseline);console.log(baseline?'REPRODUCED stale local merge loses in-flight attempt':'PASS sync merge retains in-flight attempt');if(!baseline)passed++;}
 async function cacheFailure(){
  const handlers={},stores=new Map([['tms60-previous',new Map()]]),url='https://fixture.invalid/sw.js',missing='/ux-patch-core.js';let skipped=false;
