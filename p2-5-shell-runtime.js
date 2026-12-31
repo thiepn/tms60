@@ -5,6 +5,7 @@
 (() => {
   if (window.__TMS60_P25_SHELL_RUNTIME__) return;
   const nativeActivateVersion = activateVersion;
+  let coldSwitchPending=false;
   const stats = { runtimeSwitches: 0, runtimeFailures: 0, legacyFallbacks: 0, lastProbeBytes: 0, frameLoads: 0 };
   window.__TMS60_P25_SHELL_STATS__ = stats;
 
@@ -63,6 +64,28 @@
     }
 
     const runtime = frame.contentWindow?.TMSRuntimeTranslation;
+    const account = frame.contentWindow?.TMS60Account;
+    // Account closures are bound to KEY at initialization. Cold-boot a new
+    // iframe before an edition change rather than writing another edition
+    // into the previous account scope.
+    if(account){
+      if(coldSwitchPending)return false;
+      if(!account.beginTranslationChange?.()){
+        showNotice('Wait for account synchronization to finish before changing Bible version.','error');return false;
+      }
+      if(!runtime?.prepareColdSwitch?.()){
+        account.cancelTranslationChange?.();
+        showNotice('End the active session or export unsaved progress before changing Bible version.','error');return false;
+      }
+      coldSwitchPending=true;
+      const priorInert=frame.inert,oldDocument=frame.contentDocument,previousView=oldDocument?.documentElement?.dataset.view;frame.inert=true;
+      try{
+        const ok=await nativeActivateVersion(id);
+        if(ok&&previousView&&previousView!=='study')frame.contentWindow?.switchView?.(previousView);
+        return ok;
+      }
+      finally{frame.inert=priorInert;coldSwitchPending=false;if(frame.contentDocument===oldDocument){try{account.cancelTranslationChange?.();}catch(_){}}}
+    }
     const datasetSource = window.TMSRuntimeDatasetSource;
     if (!runtime?.switchDataset || !datasetSource?.loadDataset) {
       stats.legacyFallbacks++;
