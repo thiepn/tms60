@@ -1,101 +1,41 @@
 'use strict';
-const CACHE='tms60-h15-hub-entry-2026-10-03';
-const CORE=['./','./index.html','./app.html','./translations.js','./hub-entry.js','./p2-5-source-prep.js','./p2-5-shell-runtime.js','./p2-6-theme-sync.js','./runtime-translation-switch.js','./p2-8-localized-tts-reference.js','./niv-service.json','./enhancements.js','./enhancements-legacy.js','./rc3-hardening.js','./language-switch-hardening.js','./guided-learning-chain.js','./qol-fast-recall.js','./qol-cloze-helpers.js','./qol-word-navigation.js','./ux-patch.js','./ux-patch-core.js','./typo-tolerance.js','./typo-scoring-finalizer.js','./enhancements-core.js','./localization-runtime.js','./localization-completion.js','./favicon.svg','./icon-192.png','./icon-512.png','./vendor/supabase-2.116.0.js','./account-sync.js','./manifest.webmanifest'];
-const STATIC_ASSETS=new Set(['./favicon.svg','./icon-192.png','./icon-512.png'].map(url=>new URL(url,self.location.href).pathname));
-const MANIFEST_PATH=new URL('./manifest.webmanifest',self.location.href).pathname;
-
-function cacheSuccessful(request,response){
-  if(!response||!response.ok||response.type==='opaque')return Promise.resolve();
-  return caches.open(CACHE).then(cache=>cache.put(request,response.clone())).catch(()=>{});
-}
-
-async function cachedResponse(request){
-  const cache=await caches.open(CACHE);
-  return cache.match(request);
-}
-
-function networkFirst(request,event,{navigation=false}={}){
-  const network=fetch(new Request(request,{cache:'no-cache'}));
-  event.waitUntil(network.then(response=>cacheSuccessful(request,response)).catch(()=>{}));
-  return network.catch(async()=>{
-    const hit=await cachedResponse(request);
-    if(hit)return hit;
-    if(navigation){
-      const shell=await cachedResponse(new Request(new URL('./index.html',self.location.href)));
-      if(shell)return shell;
-    }
-    return Response.error();
-  });
-}
-
-async function cacheFirst(request){
-  const hit=await cachedResponse(request);
-  if(hit)return hit;
-  try{
-    const response=await fetch(request);
-    await cacheSuccessful(request,response);
-    return response;
-  }catch(_){
-    return Response.error();
-  }
-}
-
-async function previousCachedResponse(request){
-  try{
-    const names=(await caches.keys()).filter(name=>name!==CACHE&&name.startsWith('tms60-')).reverse();
-    for(const name of names){
-      const cache=await caches.open(name);
-      const hit=await cache.match(request);
-      if(hit)return hit;
-    }
-  }catch(_){/* A previous-cache lookup must never make installation fatal. */}
-  return null;
-}
-
-async function precacheAsset(cache,url){
-  const request=new Request(new URL(url,self.location.href));
-  try{
-    const response=await fetch(url,{cache:'reload'});
-    if(response&&response.ok){
-      await cache.put(request,response);
-      return {url,source:'network'};
-    }
-  }catch(_){/* Fall through to the previous installed cache. */}
-
-  try{
-    const fallback=await previousCachedResponse(request);
-    if(fallback){
-      await cache.put(request,fallback.clone());
-      return {url,source:'previous-cache'};
-    }
-  }catch(_){/* This asset can be repaired by normal runtime caching later. */}
-
-  return {url,source:'missing'};
-}
-
+const CACHE='tms60-ds01-2026-12-31';
+const CORE=['./','./index.html','./app.html','./translations.js','./hub-entry.js','./p2-5-source-prep.js','./p2-5-shell-runtime.js','./p2-6-theme-sync.js','./runtime-translation-switch.js','./p2-8-localized-tts-reference.js','./niv-service.json','./enhancements.js','./enhancements-legacy.js','./rc3-hardening.js','./language-switch-hardening.js','./guided-learning-chain.js','./qol-fast-recall.js','./qol-cloze-helpers.js','./qol-word-navigation.js','./ux-patch.js','./ux-patch-core.js','./recall-reference-fix.js','./typo-tolerance.js','./typo-scoring-finalizer.js','./enhancements-core.js','./localization-runtime.js','./localization-completion.js','./favicon.svg','./icon-192.png','./icon-512.png','./vendor/supabase-2.116.0.js','./account-sync.js','./manifest.webmanifest'];
+// A release is usable only if its entire static runtime is available.
+const canonical = new Map(CORE.map(entry=>{
+  const url=new URL(entry,self.location.href);
+  return [url.pathname,url.href];
+}));
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
     const cache=await caches.open(CACHE);
-    const results=await Promise.allSettled(CORE.map(url=>precacheAsset(cache,url)));
-    const unavailable=results.filter(result=>result.status==='rejected'||result.value?.source==='missing');
-    if(unavailable.length)console.warn(`TMS60 precache completed with ${unavailable.length} unavailable asset(s); runtime caching will retry them.`);
-
-    const shell=(await cache.match(new Request(new URL('./index.html',self.location.href))))
-      ||(await cache.match(new Request(new URL('./',self.location.href))));
-    if(!shell)throw new Error('TMS60 precache could not preserve any usable app shell.');
-
-    await self.skipWaiting();
+    try {
+      await cache.addAll(CORE.map(entry=>new Request(new URL(entry,self.location.href),{cache:'reload'})));
+    } catch(error) {
+      await caches.delete(CACHE);
+      throw error; // Keep the installed worker and its complete cache.
+    }
+    // Intentionally wait for previous clients to close before activation.
   })());
 });
 self.addEventListener('activate',event=>{
-  event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE&&k.startsWith('tms60-')).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));
+  event.waitUntil((async()=>{
+    await Promise.all((await caches.keys()).filter(k=>k!==CACHE&&k.startsWith('tms60-')).map(k=>caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
 self.addEventListener('fetch',event=>{
-  const req=event.request;if(req.method!=='GET')return;
-  const url=new URL(req.url);if(url.origin!==location.origin)return;
-  if(req.headers.has('range')){event.respondWith(fetch(req));return}
-  if(req.mode==='navigate'){event.respondWith(networkFirst(req,event,{navigation:true}));return}
-  if(url.pathname===MANIFEST_PATH){event.respondWith(networkFirst(req,event));return}
-  if(STATIC_ASSETS.has(url.pathname)){event.respondWith(cacheFirst(req));return}
-  event.respondWith(networkFirst(req,event));
+  const req=event.request;
+  if(req.method!=='GET'||req.headers.has('range'))return;
+  const url=new URL(req.url);
+  if(url.origin!==self.location.origin)return;
+  // Query-string cache busters (including runtime script loaders) must
+  // resolve to this worker's pinned release, not a mixed network version.
+  const key=canonical.get(url.pathname);
+  if(!key)return;
+  event.respondWith((async()=>{
+    const cache=await caches.open(CACHE);
+    const response=await cache.match(key);
+    return response||Response.error();
+  })());
 });
