@@ -18,6 +18,8 @@ Baseline: main `c084fe6406b26d1a701a787014a66a915f3fa848`. This isolated candida
 | Seven translation storage keys and exact Hub routes | Pass | Pass |
 | Local event added during remote pull | Reproduced loss | Pass |
 | Required asset missing during worker install | Reproduced incomplete activation | Pass |
+| Reference exercise gives its own answer in placeholder | Reproduced leak | Pass |
+| Today primary action (generated markup) | Not checked | Pass |
 
 Account sync now merges against current local state after the pull and defers when scope or active-session state changes. Changes during a remote write trigger a follow-up sync; translation changes are blocked while sync is running. The account client was previously initialized with a fixed translation scope while the shell could replace the in-frame save key. The candidate deliberately cold-boots the frame to rebind account scope; this may be slower than the previous in-place path. Active sessions and unsaved state block the switch. Existing remote API and destructive actions remain untouched. Full signed-in multi-device acceptance is outstanding.
 
@@ -41,7 +43,7 @@ node tests/daily-scripture-contracts.cjs
 node tests/daily-scripture-contracts.cjs /path/to/baseline --baseline
 ```
 
-Eight baseline contracts passed; two baseline defects reproduced. Ten candidate contracts passed. All non-vendored JavaScript and inline JavaScript parsed successfully. These are deterministic VM tests using actual runtime functions and isolated local/remote doubles, not a signed-in production test.
+Eight baseline contracts passed; three baseline defects reproduced. Twelve candidate contracts passed. All non-vendored JavaScript and inline JavaScript parsed successfully. These are deterministic VM tests using actual runtime functions and isolated local/remote doubles, not a signed-in production test.
 
 Browser harness uses Playwright and a local static server, denies nonlocal network requests, and uses an anonymous isolated context. Install the free Playwright package and Chromium in a disposable test environment, then run:
 
