@@ -47,6 +47,7 @@
 
     const prompt = root.querySelector('.study-card .prompt') || root.querySelector('.prompt');
     if (!prompt) return;
+    if(prompt.querySelector(".prompt-ref")){prompt.querySelectorAll("[data-recall-reference-fix]").forEach(el=>el.remove());return;}
 
     let reference = prompt.querySelector('[data-recall-reference-fix]');
     if (!reference) {
