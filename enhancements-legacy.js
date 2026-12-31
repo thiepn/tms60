@@ -95,8 +95,8 @@
       document.head.appendChild(touchIcon);
     }
     try {
-      needsUpgradeOnboarding = localStorage.getItem(FLAG) !== '1';
-      if (needsUpgradeOnboarding) localStorage.removeItem('tms60-onboarding-v2');
+      // Do not force setup again for existing users. The shell owns first-run detection.
+      needsUpgradeOnboarding = false;
     } catch (_) {}
 
     const frame = document.getElementById('app-frame');
