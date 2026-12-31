@@ -500,14 +500,17 @@
   }
 
   async function runSyncAttempt(userId,isCurrent){
-    const localBefore=sanitizeState(state);
+    const originKey=KEY;
     const remote=await pullRemote(userId);
     if(!isCurrent())throw Object.assign(new Error('THIEPN Account changed while sync was running.'),{code:'account_changed'});
+    if(KEY!==originKey||hasActiveSession()){pendingAutoSync=true;throw Object.assign(new Error('Progress changed during sync; retry after the current session.'),{code:'sync_deferred'});}
+    // Capture local data AFTER the remote await; never merge a stale snapshot.
+    const localBefore=sanitizeState(state);
     if(!remote){
       try{
         const revision=await insertRemote(localBefore,userId);
         if(!isCurrent())throw Object.assign(new Error('THIEPN Account changed while sync was running.'),{code:'account_changed'});
-        return {revision,changedLocal:false,created:true};
+        return {revision,changedLocal:false,created:true,localChanged:JSON.stringify(sanitizeState(state))!==JSON.stringify(localBefore)};
       }catch(error){
         if(String(error?.code||'')==='23505'||Number(error?.status)===409)return null;
         throw error;
@@ -528,10 +531,12 @@
     const revision=await updateRemoteCas(Number(remote.revision)||1,localNow,userId);
     if(!isCurrent())throw Object.assign(new Error('THIEPN Account changed while sync was running.'),{code:'account_changed'});
     if(revision==null)return null;
-    return {revision,changedLocal,created:false};
+    return {revision,changedLocal,created:false,localChanged:JSON.stringify(sanitizeState(state))!==JSON.stringify(localNow)};
   }
 
+  let translationChanging=false;
   async function performSync({manual=false}={}){
+    if(translationChanging){pendingAutoSync=true;if(manual)throw new Error("Bible version is changing. Try again afterward.");return null;}
     const requestedUserId=session?.user?.id||null;
     if(syncPromise){
       if(syncPromiseUserId===requestedUserId)return syncPromise;
@@ -581,12 +586,14 @@
       if(!isCurrent())throw Object.assign(new Error('THIEPN Account changed while sync was running.'),{code:'account_changed'});
 
       setLastSyncAt(Date.now());
-      pendingAutoSync=false;
+      pendingAutoSync=Boolean(result.localChanged);
+      if(pendingAutoSync)queueAutoSync();
       setAccountStatus('synced',result.changedLocal?'Synced — cloud progress merged safely':'Up to date');
       return result;
     })().catch(error=>{
       const message=accountErrorMessage(error);
-      if(error?.code!=='account_changed')setAccountStatus(isOnline()?'error':'offline',message);
+      if(error?.code==='sync_deferred'){pendingAutoSync=true;queueAutoSync();}
+      if(error?.code!=='account_changed'&&error?.code!=='sync_deferred')setAccountStatus(isOnline()?'error':'offline',message);
       throw Object.assign(error instanceof Error?error:new Error(message),{message});
     }).finally(()=>{
       syncPromise=null;
@@ -1043,6 +1050,9 @@
 
   window.TMS60Account=Object.freeze({
     client,
+    translationId:TRANSLATION_ID,
+    beginTranslationChange:()=>{if(syncPromise||translationChanging)return false;translationChanging=true;clearTimeout(syncTimer);return true;},
+    cancelTranslationChange:()=>{translationChanging=false;if(pendingAutoSync||prefs.autoSync)queueAutoSync();},
     sync:()=>performSync({manual:true}),
     backup:createCloudBackup,
     signInGoogle,
