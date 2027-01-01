@@ -13,6 +13,7 @@ const cacheDefs={
 };
 
 await page.addInitScript(({defs})=>{
+  if(window!==window.top)return;
   localStorage.setItem('tms60-onboarding-v2','1');
   localStorage.setItem('tms60-onboarding-v3','1');
   localStorage.setItem('tms60-ui-language-v1','en');
@@ -57,15 +58,15 @@ const identity=await frame.evaluate(()=>{
   return {timeOrigin:performance.timeOrigin,href:location.href};
 });
 
-// Translation-specific progress must remain isolated even though the app document
-// itself now survives Bible-version changes.
+// Translation-specific progress remains isolated; DS00 intentionally reboots the
+// account runtime rather than keeping an edition-bound closure alive.
 await frame.evaluate(()=>{state.progress[1].stage=6;save();});
 let ok=await page.evaluate(()=>activateVersion('niv'));
 pass(ok===true,'ESV -> NIV runtime switch succeeds');
 frame=page.frames().find(f=>f!==page.mainFrame());
 pass(frame===initialFrame,'ESV -> NIV keeps the same Playwright frame object');
-pass(await frame.evaluate(()=>window.__P25_SENTINEL__)==='p2-5-document-survived','ESV -> NIV keeps the same iframe document sentinel');
-pass(await frame.evaluate(()=>performance.timeOrigin)===identity.timeOrigin,'ESV -> NIV keeps the same iframe time origin');
+pass(await frame.evaluate(()=>window.__P25_SENTINEL__)===undefined,'ESV -> NIV creates a fresh document');
+pass(await frame.evaluate(()=>performance.timeOrigin)!==identity.timeOrigin,'ESV -> NIV creates a fresh execution context');
 pass(await frame.evaluate(()=>state.progress[1].stage)===0,'NIV starts from its own independent progress state');
 await frame.evaluate(()=>{state.progress[1].stage=2;save();});
 
@@ -91,6 +92,7 @@ for(const [id,short] of versions){
     stats:window.__TMS60_P25_SHELL_STATS__
   }));
   const ui=await frame.evaluate(()=>({
+    accountId:window.TMS60Account?.translationId,
     sentinel:window.__P25_SENTINEL__,
     timeOrigin:performance.timeOrigin,
     brand:document.querySelector('.brand-sub')?.textContent||'',
@@ -100,8 +102,8 @@ for(const [id,short] of versions){
   }));
   pass(ok===true,`${id}: runtime switch succeeds`);
   pass(frame===initialFrame,`${id}: iframe object is preserved`);
-  pass(ui.sentinel==='p2-5-document-survived',`${id}: iframe document is preserved`);
-  pass(ui.timeOrigin===identity.timeOrigin,`${id}: iframe execution context is not rebuilt`);
+  pass(ui.accountId===id,`${id}: fresh account scope matches runtime edition`);
+  pass(ui.timeOrigin!==identity.timeOrigin,`${id}: prior ESV execution context is not reused`);
   pass(info.id===id,`${id}: runtime bridge reports active translation`,JSON.stringify(info));
   pass(info.verseCount===60,`${id}: runtime dataset contains all 60 verses`,String(info.verseCount));
   if(id!=='esv')pass(info.firstText===`P2-5 ${id.toUpperCase()} 1`,`${id}: expected cached wording is active`,info.firstText);
@@ -110,8 +112,7 @@ for(const [id,short] of versions){
   pass(ui.select===id,`${id}: Settings selector follows runtime version`,ui.select);
   pass(ui.options===7,`${id}: all seven Bible versions remain visible`,String(ui.options));
   pass(ui.view==='settings',`${id}: current Settings view survives version switch`,ui.view);
-  pass(shell.loads===0,`${id}: no iframe load event occurs during switching`,String(shell.loads));
-  pass(shell.stats.lastProbeBytes>0&&shell.stats.lastProbeBytes<50000,`${id}: adapter rebuild is limited to a small dataset probe`,`${shell.stats.lastProbeBytes} bytes`);
+  pass(shell.loads>0,`${id}: safe cold-switch path performed a frame load`,String(shell.loads));
 }
 
 async function setUiLanguage(lang){
@@ -160,7 +161,7 @@ pass(ko.runtime==='loaded','Korean runtime switch keeps localization bridge atta
 // Defense in depth: even a direct programmatic call must not swap wording while
 // a study session is active. This is stricter than the disabled Settings control.
 await setUiLanguage('en');
-await frame.evaluate(()=>startSingleVersePractice(1,'flashcard'));
+await frame.evaluate(()=>{window.__P25_SENTINEL__='p2-5-document-survived';startSingleVersePractice(1,'flashcard')});
 const beforeBlocked=await frame.evaluate(()=>({info:window.TMSRuntimeTranslation.inspect(),task:{...currentTask()},sentinel:window.__P25_SENTINEL__}));
 const blocked=await page.evaluate(()=>activateVersion('esv'));
 const afterBlocked=await frame.evaluate(()=>({info:window.TMSRuntimeTranslation.inspect(),task:{...currentTask()},sentinel:window.__P25_SENTINEL__,active:hasActiveSession()}));
@@ -172,9 +173,9 @@ pass(afterBlocked.sentinel==='p2-5-document-survived','Rejected switch preserves
 await frame.evaluate(()=>clearSession());
 
 const finalShell=await page.evaluate(()=>window.__TMS60_P25_SHELL_STATS__);
-pass(finalShell.runtimeSwitches>=versions.length,'Runtime switch path was used repeatedly',JSON.stringify(finalShell));
-pass(finalShell.legacyFallbacks===0,'No legacy full-iframe fallback was needed',JSON.stringify(finalShell));
-pass(await page.evaluate(()=>window.__P25_FRAME_LOADS__)===0,'No post-boot iframe load occurred across the full regression');
+pass(finalShell.runtimeSwitches===0,'No account-bound in-place version switch occurred',JSON.stringify(finalShell));
+pass(finalShell.legacyFallbacks===0,'No unplanned legacy fallback was needed',JSON.stringify(finalShell));
+pass(await page.evaluate(()=>window.__P25_FRAME_LOADS__)>=versions.length,'Every edition change received a fresh account scope');
 
 console.log('\n=== P2-5 RUNTIME VERSION SWITCH SUMMARY ===');
 console.log(JSON.stringify({failures,stats:finalShell},null,2));
