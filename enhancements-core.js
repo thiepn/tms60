@@ -13,6 +13,13 @@
     return raw.startsWith('de') ? 'de' : raw.startsWith('ko') ? 'ko' : 'en';
   };
   const setStoredLanguage = lang => { if (SUPPORTED.includes(lang)) safeSet(LANG_KEY,lang); };
+  // The iframe localization guard keeps core strings in English so parent
+  // localizers can translate exactly once. It must not reset the document's
+  // accessibility language to English on every core-render pass.
+  const documentLanguage = fallback => {
+    try{if(window.top!==window){const selected=window.top.localStorage.getItem(LANG_KEY);if(SUPPORTED.includes(selected))return selected;}}catch(_){}
+    return fallback;
+  };
 
   const SHELL_COPY = {
     en:{step:['Language','Bible version','Appearance','How TMS 60 works'],intro:['Choose the language used by the app. You can change it later in Settings.','Choose the Bible wording you want to memorize. Bible version and app language are independent.','Choose the appearance you prefer.','TMS 60 guides one verse from first exposure to exact recall, then brings it back for review.'],back:'Back',next:'Next',start:'Start memorizing',language:'App language',languageHelp:'This changes menus and instructions, not the Bible text.',versionHelp:'Most people memorize one Bible version. If you ever switch, the previous version’s progress stays saved and the new wording uses a separate progress record.',appearance:'Appearance',howTitle:'One version. Sixty verses. A clear learning path.',howItems:['Choose any verse or follow today’s recommendation.','Learn through read, phrase build-up, cloze, initials, and exact typing.','Review verses when they are due. You are never locked out of choosing another verse.'],changeLater:'Bible version, app language, and appearance can all be changed later in Settings.',legal:'Translation licensing and source information remains available in the app.'},
@@ -138,7 +145,7 @@
   }
   function shouldSkip(node){const p=node.parentElement;return !p||p.closest('script,style,#translation-copyright,.verse-text,.quote-mini,.diff')}
   function localizeTree(root=document){
-    const lang=detectLanguage();document.documentElement.lang=lang;
+    const lang=detectLanguage();document.documentElement.lang=documentLanguage(lang);
     const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;
     while((n=walker.nextNode())){if(shouldSkip(n))continue;if(!originalText.has(n))originalText.set(n,n.nodeValue);const base=originalText.get(n);const next=translateString(base,lang);if(n.nodeValue!==next)n.nodeValue=next}
     root.querySelectorAll?.('[placeholder],[aria-label],[title]').forEach(el=>{
@@ -148,7 +155,7 @@
   }
 
   function setupApp(){
-    let currentLang=detectLanguage();setStoredLanguage(currentLang);document.documentElement.lang=currentLang;
+    let currentLang=detectLanguage();setStoredLanguage(currentLang);document.documentElement.lang=documentLanguage(currentLang);
     const coreRenderHome=renderHome,coreRenderStudy=renderStudy,coreRenderAll=renderAll,coreStartVerseLearning=startVerseLearning,coreCompleteCurrent=completeCurrent,coreNormalizeReference=normalizeReference;
 
     normalizeReference=function(value){return coreNormalizeReference(canonicalizeLocalizedReference(value))};
