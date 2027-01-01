@@ -1,5 +1,5 @@
-/* P2-5 shell runtime: after the one cold iframe boot, Bible-version changes
- * fetch only the 60-verse dataset and hand it to the in-frame runtime bridge.
+/* Translation runtime: account-bound versions cold-boot to rebind the account
+ * scope; the dataset-only bridge remains available without an account layer.
  */
 'use strict';
 (() => {
@@ -81,7 +81,20 @@
       const priorInert=frame.inert,oldDocument=frame.contentDocument,previousView=oldDocument?.documentElement?.dataset.view;frame.inert=true;
       try{
         const ok=await nativeActivateVersion(id);
-        if(ok&&previousView&&previousView!=='study')frame.contentWindow?.switchView?.(previousView);
+        if(ok){
+          const doc=frame.contentDocument;
+          const lang=safeGet('tms60-ui-language-v1');
+          if(doc&&['en','de','ko'].includes(lang))doc.documentElement.lang=lang;
+          if(previousView&&previousView!=='study')frame.contentWindow?.switchView?.(previousView);
+          // Restoring Settings re-renders its contents. Restore the shell
+          // controls synchronously instead of waiting for an observer frame.
+          syncVersionControl();
+          if(doc){
+            // Existing parent localizers use inert-body clicks to translate
+            // freshly restored controls after the new iframe has connected.
+            doc.body?.dispatchEvent(new frame.contentWindow.MouseEvent('click',{bubbles:true,cancelable:false,view:frame.contentWindow}));
+          }
+        }
         return ok;
       }
       finally{frame.inert=priorInert;coldSwitchPending=false;if(frame.contentDocument===oldDocument){try{account.cancelTranslationChange?.();}catch(_){}}}
