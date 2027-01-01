@@ -67,13 +67,11 @@ try{
   check(sourceResponse.status()===200,'Service worker source reachable',String(sourceResponse.status()));
   check(/^tms60-[a-z0-9-]+-\d{4}-\d{2}-\d{2}$/.test(expectedCache),'TMS60 dated cache revision declared',expectedCache);
   check(!source.includes("cache:'no-store'")&&!source.includes('cache:"no-store"'),'Runtime no-store override removed');
-  check(source.includes('function networkFirst('),'Network-first strategy is explicit');
-  check(source.includes('async function cacheFirst('),'Cache-first strategy is explicit');
-  check(source.includes("if(req.mode==='navigate')"),'Navigation requests have an explicit strategy');
-  check(source.includes('STATIC_ASSETS.has(url.pathname)'),'Static assets have an explicit strategy');
-  check(source.includes('url.pathname===MANIFEST_PATH')&&source.includes('event.respondWith(networkFirst(req,event))'),'Manifest is network-first so install metadata cannot remain stale');
-  check(source.includes('event.respondWith(networkFirst(req,event))'),'Other same-origin GETs use normal-cache network-first');
-  check(source.includes("fetch(url,{cache:'reload'})"),'Install-time freshness remains explicit');
+  check(source.includes('canonical.get(url.pathname)'),'Installed core assets are release-pinned by canonical pathname');
+  check(source.includes("cache.match(key)"),'Pinned cache serves the complete installed release');
+  check(source.includes("cache:'reload'"),'Install-time freshness remains explicit');
+  check(source.includes('if(!key)return'),'Non-core requests are not pinned to a static release');
+
 
   await page.goto(APP,{waitUntil:'domcontentloaded',timeout:25000});
   await frameOf(page);
@@ -99,7 +97,7 @@ try{
 
   await page.reload({waitUntil:'domcontentloaded',timeout:25000});
   await frameOf(page);
-  check(true,'Online reload succeeds through network-first shell strategy');
+  check(true,'Online reload succeeds through pinned release strategy');
 
   await context.setOffline(true);
   try{
@@ -109,7 +107,7 @@ try{
     check(Boolean(brand),'Offline navigation falls back to cached app shell',brand);
     const offlineCore=await page.evaluate(async()=>{
       const results={};
-      for(const path of ['translations.js','app.html','icon-192.png','manifest.webmanifest']){
+      for(const path of ['translations.js','app.html','icon-192.png','manifest.webmanifest','recall-reference-fix.js?fixture=cache-buster']){
         try{
           const response=await fetch(path);
           results[path]={ok:response.ok,status:response.status,length:(await response.arrayBuffer()).byteLength};
@@ -120,6 +118,7 @@ try{
     check(offlineCore['translations.js']?.ok&&offlineCore['translations.js'].length>100,'Mutable core asset falls back to Cache Storage offline',JSON.stringify(offlineCore['translations.js']));
     check(offlineCore['app.html']?.ok&&offlineCore['app.html'].length>1000,'App document falls back to Cache Storage offline',JSON.stringify(offlineCore['app.html']));
     check(offlineCore['icon-192.png']?.ok&&offlineCore['icon-192.png'].length>100,'Static icon is served cache-first offline',JSON.stringify(offlineCore['icon-192.png']));
+    check(offlineCore['recall-reference-fix.js?fixture=cache-buster']?.ok,'Cache-busted runtime script served from installed release');
     check(offlineCore['manifest.webmanifest']?.ok&&offlineCore['manifest.webmanifest'].length>100,'Manifest falls back to Cache Storage offline',JSON.stringify(offlineCore['manifest.webmanifest']));
   }catch(error){
     check(false,'Offline reload and asset fallback',String(error?.stack||error));
