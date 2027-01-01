@@ -170,6 +170,14 @@ function injectVersionSettings(doc){
 }
 function attachAppBridge(doc){
   relabelNeutral(doc);injectVersionSettings(doc);
+  // Preserve shell settings controls when a cold boot or a state render
+  // replaces the settings view; the observer remains a fallback for DOM edits.
+  const appWindow=doc.defaultView;
+  if(appWindow&&typeof appWindow.renderSettings==='function'&&!doc.__TMS60_SYNC_SETTINGS_RENDER__){
+    doc.__TMS60_SYNC_SETTINGS_RENDER__=true;
+    const render=appWindow.renderSettings;
+    appWindow.renderSettings=function(...args){const result=render.apply(this,args);injectVersionSettings(doc);return result;};
+  }
   window.__TMS60_APP_BRIDGE_SCOPE__='2.2.0';
   const stats={settingsBindings:0,settingsMutationCallbacks:0,rootChecks:0,settingsSyncs:0};
   window.__TMS60_APP_BRIDGE_STATS__=stats;
