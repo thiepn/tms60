@@ -66,6 +66,7 @@ function makeServiceWorkerHarness(source,currentCache,{failedPath,oldFallback=fa
     const store=stores.get(name);
     return {
       async put(request,response){store.set(normalize(request),response.clone())},
+      async addAll(requests){const entries=await Promise.all(requests.map(async request=>{const response=await fetchMock(request);if(!response.ok)throw new Error('Failed precache: '+normalize(request));return [normalize(request),response.clone()]}));for(const [url,response] of entries)store.set(url,response)},
       async match(request){const hit=store.get(normalize(request));return hit?hit.clone():undefined},
       async keys(){return [...store.keys()].map(url=>new Request(url))}
     };
@@ -145,31 +146,32 @@ try{
   const expectedCache=cacheMatch?.[1]||'';
   check(sourceResponse.status()===200,'Service worker source reachable',String(sourceResponse.status()));
   check(/^tms60-[a-z0-9-]+-\d{4}-\d{2}-\d{2}$/.test(expectedCache),'TMS60 dated cache revision declared',expectedCache);
-  check(source.includes('Promise.allSettled(CORE.map'),'Install uses all-settled precaching');
-  check(source.includes('previousCachedResponse'),'Previous-cache fallback is explicit');
-  check(source.includes('precacheAsset'),'Per-asset precache isolation is explicit');
-  check(!source.includes('Promise.all(CORE.map'),'All-or-nothing CORE Promise.all removed');
-  check(!source.includes('Failed to precache'),'Single asset failure no longer throws the old fatal precache error');
+  check(source.includes('cache.addAll(CORE.map'),'Install requires complete core precache');
+  check(source.includes('await caches.delete(CACHE)'),'Failed candidate cache is removed');
 
   const freshHarness=makeServiceWorkerHarness(source,expectedCache,{failedPath:'./app.html'});
   let freshInstallError='';
-  try{await freshHarness.install()}catch(error){freshInstallError=String(error?.stack||error)}
-  const freshStore=freshHarness.stores.get(expectedCache)||new Map();
-  check(!freshInstallError,'Fresh install survives one unavailable precache asset',freshInstallError);
-  check(freshHarness.skipWaitingCalled,'Fresh resilient install still reaches skipWaiting');
-  check(!freshStore.has(freshHarness.normalize('./app.html')),'Unavailable fresh-install asset is allowed to remain missing');
-  check(freshStore.has(freshHarness.normalize('./index.html'))&&freshStore.has(freshHarness.normalize('./translations.js')),'Other precache assets still populate after one failure',String(freshStore.size));
+  try{await freshHarness.install()}catch(error){freshInstallError=String(error)}
+  check(Boolean(freshInstallError),'Fresh install rejects a missing essential asset',freshInstallError);
+  check(!freshHarness.skipWaitingCalled,'Failed worker cannot force activation');
+  check(!freshHarness.stores.has(expectedCache),'Incomplete fresh install cache is removed');
 
   const updateHarness=makeServiceWorkerHarness(source,expectedCache,{failedPath:'./icon-512.png',oldFallback:true,httpFailure:true});
   let updateInstallError='';
-  try{await updateHarness.install()}catch(error){updateInstallError=String(error?.stack||error)}
-  const updateStore=updateHarness.stores.get(expectedCache)||new Map();
-  const fallbackResponse=updateStore.get(updateHarness.normalize('./icon-512.png'));
-  const fallbackText=fallbackResponse?await fallbackResponse.clone().text():'';
-  check(!updateInstallError,'Update install survives one HTTP precache failure',updateInstallError);
-  check(updateHarness.skipWaitingCalled,'Update resilient install still reaches skipWaiting');
-  check(fallbackText==='old-cache:./icon-512.png','Failed update asset is copied from previous TMS cache',fallbackText);
-  check(updateStore.has(updateHarness.normalize('./index.html'))&&updateStore.has(updateHarness.normalize('./app.html')),'Successful update assets still refresh normally',String(updateStore.size));
+  try{await updateHarness.install()}catch(error){updateInstallError=String(error)}
+  check(Boolean(updateInstallError),'Update rejects an incomplete release rather than mixing revisions',updateInstallError);
+  check(!updateHarness.skipWaitingCalled,'Failed update cannot replace installed worker');
+  check(!updateHarness.stores.has(expectedCache),'Incomplete update cache is removed');
+  const oldStore=[...updateHarness.stores.values()][0];
+  const oldResponse=oldStore?.get(updateHarness.normalize('./icon-512.png'));
+  check(oldResponse&&await oldResponse.text()==='old-cache:./icon-512.png','Previous installed cache remains untouched');
+
+  const completeHarness=makeServiceWorkerHarness(source,expectedCache);
+  await completeHarness.install();
+  const completeStore=completeHarness.stores.get(expectedCache);
+  check(completeStore?.has(completeHarness.normalize('./app.html'))&&completeStore?.has(completeHarness.normalize('./recall-reference-fix.js')),'Complete install includes all required runtime assets');
+  check(!completeHarness.skipWaitingCalled,'Successful update waits for existing clients to close');
+
 
   await page.goto(APP,{waitUntil:'domcontentloaded',timeout:25000});
   await frameOf(page);
