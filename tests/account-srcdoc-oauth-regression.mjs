@@ -20,7 +20,8 @@ async function frameOf(page,timeout=30000){
 
 async function nav(frame,view){
   const mobile=frame.locator(`.mobile-nav [data-view="${view}"]`);
-  if(await mobile.isVisible())await mobile.click();
+  if(view==='settings')await frame.locator('.topbar [data-view="settings"]').click();
+  else if(await mobile.isVisible())await mobile.click();
   else await frame.locator(`#desktop-nav [data-view="${view}"]`).click();
   await frame.waitForFunction(v=>document.documentElement.dataset.view===v,view,{timeout:10000});
 }
