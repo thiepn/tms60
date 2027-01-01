@@ -11,6 +11,7 @@ const check=(condition,name,detail='')=>{
 };
 
 function seed({version,key}){
+  if(window!==window.top)return;
   localStorage.setItem('tms60-onboarding-v2','1');
   localStorage.setItem('tms60-onboarding-v3','1');
   localStorage.setItem('tms60-ui-language-v1','en');
@@ -28,7 +29,7 @@ async function frameOf(page,timeout=25000){
 }
 
 async function nav(frame,view){
-  await frame.locator(`#desktop-nav [data-view="${view}"]`).click();
+  await frame.locator(view==='settings'?'.topbar [data-view="settings"]':`#desktop-nav [data-view="${view}"]`).click();
   await frame.waitForFunction(value=>document.documentElement.dataset.view===value,view,{timeout:5000});
   await frame.waitForTimeout(250);
 }
@@ -58,7 +59,9 @@ try{
       const notice=page.locator('#notice.error:not(.hidden)');
       const message=await notice.count()?await notice.innerText():'';
       const brand=await frame.locator('.brand-sub').innerText();
-      const quote=await frame.locator('.quote-mini').first().innerText().catch(()=> '');
+      await nav(frame,'library');
+      await frame.locator('#view-library .verse-summary').first().click();
+      const quote=await frame.locator('#view-library .verse-detail .verse-text').first().innerText();
       const loadedRequested=brand.includes(label);
 
       if(STRICT_VERSIONS.has(version)){
