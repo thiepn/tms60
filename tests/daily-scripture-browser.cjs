@@ -14,9 +14,16 @@ try{
  async function ready(){await page.waitForSelector('#app-frame.ready');const f=page.frames().find(f=>f!==page.mainFrame());await f.waitForFunction(()=>window.__TMS60_RC3_HARDENED__&&window.__TMS60_WORD_NAV_QOL__);return f}
  await page.goto(origin);let f=await ready();
  await page.locator('#onboarding:not(.hidden)').waitFor();let clicks=0;
+ if(!baseline){
+  assert.equal(await page.locator('#app-frame').evaluate(e=>e.inert),true);
+  await page.locator('#finish-onboarding').focus();await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(()=>document.querySelector('#onboarding').contains(document.activeElement)),true);
+  await page.keyboard.press('Shift+Tab');assert.equal(await page.evaluate(()=>document.activeElement.id),'finish-onboarding');
+  ok('onboarding keyboard focus stays inside dialog');
+ }
  while(await page.locator('#wizard-next').isVisible()){await page.locator('#wizard-next').click();clicks++}
  await page.locator('#finish-onboarding').click();clicks++;
- await page.locator('#onboarding.hidden').waitFor({state:'attached'});assert.equal(clicks,baseline?4:1);ok('fresh onboarding actions '+clicks);
+ await page.locator('#onboarding.hidden').waitFor({state:'attached'});if(!baseline)assert.equal(await page.locator('#app-frame').evaluate(e=>e.inert),false);assert.equal(clicks,baseline?4:1);ok('fresh onboarding actions '+clicks);
  await f.waitForFunction(()=>document.querySelector('#view-home [data-action="start-guided"]'));
  const info=await f.evaluate(()=>({count:document.querySelectorAll('#view-home [data-action="start-guided"]').length,stage:state.progress[1].stage,keys:VERSES.map(v=>v.id),key:KEY,queue:buildGuidedQueue().map(t=>({mode:t.mode,verseId:t.verseId})),exact:compareText(VERSES[0].text,VERSES[0].text),hub:typeof TMSOpenHubEntry}));
  assert.equal(info.keys.length,60);assert.equal(new Set(info.keys).size,60);assert.equal(info.stage,0);assert.equal(info.count,baseline?2:1);assert.equal(info.key,'tms60-esv-memory-lab-v1');assert.equal(info.exact.exact,true);assert.equal(info.hub,'function');ok('canonical IDs, exact scoring, initial queue, home primary actions '+info.count);
