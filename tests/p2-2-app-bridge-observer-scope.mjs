@@ -27,7 +27,7 @@ async function frameOf(page,timeout=45000){
 }
 
 async function nav(frame,view){
-  const button=frame.locator(`#desktop-nav [data-view="${view}"]`);
+  const button=frame.locator(view==='settings'?'.topbar [data-view="settings"]':`#desktop-nav [data-view="${view}"]`);
   await button.click();
   await frame.waitForFunction(v=>document.documentElement.dataset.view===v,view,{timeout:10000});
 }
