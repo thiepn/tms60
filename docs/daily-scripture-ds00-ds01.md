@@ -21,9 +21,9 @@ Baseline: main `c084fe6406b26d1a701a787014a66a915f3fa848`. This isolated candida
 | Reference exercise gives its own answer in placeholder | Reproduced leak | Pass |
 | Today primary action (generated markup) | Not checked | Pass |
 
-Account sync now merges against current local state after the pull and defers when scope or active-session state changes. Changes during a remote write trigger a follow-up sync; translation changes are blocked while sync is running. The account client was previously initialized with a fixed translation scope while the shell could replace the in-frame save key. The candidate deliberately cold-boots the frame to rebind account scope; this may be slower than the previous in-place path. Active sessions and unsaved state block the switch. Existing remote API and destructive actions remain untouched. Full signed-in multi-device acceptance is outstanding.
+Account sync now merges against current local state after the pull and defers when scope or active-session state changes. Changes during a remote write trigger a follow-up sync; translation changes are blocked while sync is running. The account client was previously initialized with a fixed translation scope while the shell could replace the in-frame save key. The candidate deliberately cold-boots the frame to rebind account scope; this may be slower than the previous in-place path. Active sessions and unsaved state block the switch. Existing remote API and destructive actions remain untouched. Signed-in isolated account fixtures now pass; live multi-device acceptance remains outstanding.
 
-PWA cache is release-pinned. Missing required assets fail the install and leave the old worker/cache intact. Activation waits until old clients close; cached core scripts with query cache busters resolve to the installed release. Existing browser offline/update qualification remains outstanding.
+PWA cache is release-pinned. Missing required assets fail the install and leave the old worker/cache intact. Activation waits until old clients close; cached core scripts with query cache busters resolve to the installed release. Real Chromium offline and failed/successful update qualification now passes.
 
 ### DS01 product changes
 
@@ -52,4 +52,22 @@ node tests/daily-scripture-browser.cjs
 # Or set CHROMIUM_PATH=/path/to/chromium for a system browser.
 ```
 
-The current execution environment lacked a Chromium executable; browser launch was blocked before any UI assertions ran. This means viewport, keyboard, full integration, reload, PWA, and real-account acceptance have not passed. No release authorization. Before release, run existing repository CI/qualification, the browser harness and signed-in isolated fixtures; verify translation switching, language/theme retention, offline update and backup/restore. Do not use production data for qualification. Rollback is to retain the baseline branch/release; no live migration is required.
+## Focused qualification — 2027-01-01
+
+Recovered Chromium 158 from an existing free local runtime. All 12 deterministic candidate contracts, 14 browser checks (including keyboard focus, one-action entry and 320/375/390/412/1280 px layouts) and 10 isolated qualification checks passed. No external account or production backend was used.
+
+```sh
+node tests/daily-scripture-contracts.cjs
+node tests/daily-scripture-browser.cjs
+node tests/daily-scripture-qualification.cjs
+# Set CHROMIUM_PATH if using an installed Chromium executable.
+```
+
+The qualification harness starts an ephemeral local static server; nonlocal requests are blocked. It uses a Supabase-shaped in-memory fixture with deterministic delayed pulls, edition-scoped rows and account bindings. Exercised actual app code for upload, concurrent local progress and incoming remote star, blocked edition switch during sync, separate ESV/NIV account scopes, wrong-account refusal, cross-edition import rejection and same-edition restore with pre-restore snapshot. Real Chromium service-worker tests boot offline, reload cached edition data, reject a deliberately incomplete update without destroying the previous installed cache, and activate a complete update after existing clients close.
+
+### Regression corrections
+- Cold edition changes restore Settings controls immediately and preserve the parent-selected document language. The iframe retains the existing English-source localization guard while exposing the correct document language for accessibility. DS01 strings now enter the parent German/Korean dictionary.
+- Legacy release gates now locate Settings in its top-bar utility position, verify Scripture text in the library instead of the removed Today preview, reattach their export capture after the now-intentional cold edition boot, and assert atomic/PWA release pinning and fresh account scope rather than the superseded partial install / same-document switching contracts.
+- Local legacy tests passed for session/version and reset guards, stale translation caches, theme sync, UI defaults, recall QoL, guided backlog, Settings bridge scope, worker strategy and resilient installation, seven-edition account scope and localization, seven-edition backup identity, and intercepted OAuth redirect/PKCE construction.
+
+**Decision:** focused DS00–DS01 gate passes for continuing development. Not a production release GO: the physical Android/iOS device matrix, actual Google login, live Supabase/RLS and full release CI (including external licensed translation provider availability) remain unqualified. No production data, database rules, deployment or main-branch changes. No new dependencies in the app.
