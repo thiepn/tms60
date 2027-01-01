@@ -41,7 +41,7 @@ async function waitForFastRecall(page,timeout=150000){
 }
 
 async function nav(frame,view){
-  await frame.locator(`#desktop-nav [data-view="${view}"]`).click();
+  await frame.locator(view==='settings'?'.topbar [data-view="settings"]':`#desktop-nav [data-view="${view}"]`).click();
   await frame.waitForFunction(v=>document.documentElement.dataset.view===v,view,{timeout:10000});
 }
 
