@@ -28,6 +28,7 @@ const versions=[
 ];
 
 await page.addInitScript(({defs})=>{
+  if(window!==window.top)return;
   localStorage.setItem('tms60-onboarding-v2','1');
   localStorage.setItem('tms60-onboarding-v3','1');
   localStorage.setItem('tms60-ui-language-v1','en');
@@ -63,6 +64,7 @@ await frame.evaluate(()=>{
 async function exportBackup(){
   return frame.evaluate(()=>{
     window.__P27_DOWNLOAD__=null;
+    download=(name,text,type='application/json')=>{window.__P27_DOWNLOAD__={name:String(name),text:String(text),type:String(type)}};
     exportJSON();
     const capture=window.__P27_DOWNLOAD__;
     if(!capture)throw new Error('exportJSON did not produce a captured file');
@@ -131,6 +133,7 @@ const protectedResult=await frame.evaluate(()=>{
   save();
   const raw=localStorage.getItem(KEY);
   window.__P27_DOWNLOAD__=null;
+  download=(name,text,type='application/json')=>{window.__P27_DOWNLOAD__={name:String(name),text:String(text),type:String(type)}};
   storageWriteBlocked=true;
   storageBlockMessage='Read-only: P2-7 test';
   try{exportJSON()}finally{storageWriteBlocked=false;storageBlockMessage=''}
