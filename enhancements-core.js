@@ -189,7 +189,7 @@
     };
 
     function installLanguageSettings(){
-      const root=document.getElementById('view-settings');if(!root||root.querySelector('[data-ui-language-settings]'))return;
+      const root=document.getElementById('view-settings');if(!root||root.querySelector('#ui-language-select,[data-ui-language-settings]'))return;
       const firstStack=root.querySelector('.settings-grid .stack');if(!firstStack)return;
       const card=document.createElement('article');card.className='card flat';card.dataset.uiLanguageSettings='1';
       card.innerHTML=`<h2>App language</h2><div class="field"><label for="ui-language-select">Interface language</label><select id="ui-language-select"><option value="en" ${currentLang==='en'?'selected':''}>English</option><option value="de" ${currentLang==='de'?'selected':''}>Deutsch</option><option value="ko" ${currentLang==='ko'?'selected':''}>한국어</option></select><div class="help">The app language changes menus and instructions. Your Bible version is a separate setting.</div></div>`;
