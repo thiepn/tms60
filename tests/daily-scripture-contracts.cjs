@@ -38,6 +38,19 @@ if(!baseline){
   run('state=defaultState();session=emptySession();for(const v of VERSES){const p=state.progress[v.id];p.stage=6;p.wording.phase=p.reference.phase="review";p.wording.due=p.reference.due=now()-2*DAY}');
   const before=json('state');for(const n of [1,5,15]){const p=json('dsBuildPlan('+n+')');assert.equal(p.dueTotal,120);assert.equal(p.remainder,120-p.tasks.length);assert.ok(p.seconds<=n*60||p.tasks.length===1&&p.overBudget);assert.equal(new Set(p.tasks.map(t=>t.verseId+":"+t.dimension)).size,p.tasks.length);const q=json('dsBuildPlan('+n+')');assert.deepEqual(q.tasks.map(t=>[t.verseId,t.dimension]),p.tasks.map(t=>[t.verseId,t.dimension]))}assert.deepEqual(json('state'),before);
  });
+ check('oral-first is eligible only until an oral attempt after the last exact review; stage five remains exact',()=>{
+  run('state=defaultState();session=emptySession();state.settings.newPerDay=0;const oralFixture=state.progress[1];oralFixture.stage=6;oralFixture.wording.phase="review";oralFixture.wording.due=now()-DAY;oralFixture.wording.lastReviewed=now()-2*DAY;oralFixture.reference.phase="review";oralFixture.reference.due=now()+DAY');
+  assert.equal(run('dsBuildPlan(5).tasks[0].oralFirst'),true);assert.equal(run('dsBuildPlan(1).tasks[0].mode'),'oral');assert.equal(run('dsBuildPlan(1).seconds'),55);
+  run('oralFixture.oral.lastReviewed=now()');assert.equal(run('Boolean(dsBuildPlan(5).tasks[0].oralFirst)'),false);
+  run('oralFixture.stage=5;oralFixture.oral.lastReviewed=0');assert.equal(run('Boolean(dsBuildPlan(5).tasks[0].oralFirst)'),false);
+ });
+ check('oral recall hides all wording before reveal and verified proof is unavailable after hint or reveal',()=>{
+  run('session=emptySession();session.tasks=[{id:"oral-test",verseId:1,mode:"typing",dimension:"wording",source:"due",oralFirst:true}]');
+  const html=run('renderExercise(currentTask(),currentVerse())'),verse=run('currentVerse().text');assert.ok(!html.includes(verse));assert.match(html,/oral-proof/);
+  run('session.exercise.hintUsed=true');assert.doesNotMatch(run('renderExercise(currentTask(),currentVerse())'),/oral-proof/);
+  run('session.exercise={oralRevealed:true}');assert.doesNotMatch(run('renderExercise(currentTask(),currentVerse())'),/oral-proof/);
+  run('session.exercise={oralRevealed:true,oralRating:1,oralPhrase:0,oralRepairStage:"hidden"}');assert.doesNotMatch(run('renderExercise(currentTask(),currentVerse())'),/class="verse-text"/);
+ });
  check('no forced extra practice when all 60 are current',()=>{run('state=defaultState();for(const v of VERSES){const p=state.progress[v.id];p.stage=6;p.wording.phase=p.reference.phase="review";p.wording.due=p.reference.due=now()+DAY}');assert.equal(run('dsBuildPlan(5).tasks.length'),0)});
  check('fresh quick profile explains the indivisible task and daily new quota is respected',()=>{run('state=defaultState()');assert.equal(run('dsBuildPlan(1).overBudget'),true);run('activityToday().newIntroduced=state.settings.newPerDay');assert.equal(run('dsBuildPlan(5).tasks.length'),0)});
 }
