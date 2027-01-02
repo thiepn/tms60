@@ -116,6 +116,10 @@
     const settings = doc.getElementById('view-settings');
     const grid = settings?.querySelector('.settings-grid');
     if (!grid) return;
+    // The shell moves the language field into its combined translation card.
+    // Treat any existing selector as authoritative rather than spawning a second ID.
+    const existing = settings.querySelector('#ui-language-select');
+    if (existing) { if (existing.value !== l) existing.value = l; return; }
     let card = doc.getElementById('ui-language-settings-card');
     if (card && card.parentElement === grid) return;
     card?.remove();
