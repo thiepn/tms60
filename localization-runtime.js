@@ -32,6 +32,7 @@
 
   const D={
     de:{
+      "Session duration":"Einheitsdauer","Pause session":"Einheit pausieren","Catch-up · Reviews first":"Wiedereinstieg · Wiederholungen zuerst","One task may take longer than the selected time.":"Eine Aufgabe kann länger als die gewählte Zeit dauern.","No scheduled work. Choose practice if desired.":"Nichts fällig. Du kannst freiwillig üben.","Another session":"Weitere Einheit",
       'Estimated time':'Geschätzte Zeit','min · Estimated time':'Min. · Geschätzte Zeit','No scheduled work':'Keine fällige Aufgabe','Task progress':'Aufgabenfortschritt','Practice':'Üben','Scripture':'Bibelverse','Journey':'Fortschritt','Today’s session':'Heutige Einheit','Start session':'Einheit starten','Resume session':'Einheit fortsetzen','Choose practice':'Übung wählen','Last 7 days':'Letzte 7 Tage','Review tasks':'Wiederholungen','Learning tasks':'Lernaufgaben','Other practice':'Weitere Übungen','Read & recall':'Lesen und abrufen','Read the verse aloud with its reference, then look away and recall the opening phrase.':'Lies den Vers mit Bibelstelle laut, schau dann weg und rufe den Anfang ab.','Done':'Fertig','Placement check':'Einstufungstest','Pack assessments':'Paketprüfungen',
       'Today':'Heute','Study':'Lernen','Library':'Bibliothek','Verse library':'Versbibliothek','Progress':'Fortschritt','Settings':'Einstellungen',
       'Private and offline':'Privat und offline','No account, network request, advertisement, or tracking. Export backups periodically.':'Kein Konto, keine Werbung und kein Tracking. Exportiere regelmäßig Sicherungen.','Saved locally':'Lokal gespeichert',
@@ -53,6 +54,7 @@
       'Living the New Life':'Das neue Leben leben','Proclaiming Christ':'Christus verkündigen','Reliance on God’s Resources':'Aus Gottes Kraft leben',"Reliance on God's Resources":'Aus Gottes Kraft leben','Being Christ’s Disciple':'Als Jünger Christi leben',"Being Christ's Disciple":'Als Jünger Christi leben','Growth in Christlikeness':'Christus ähnlicher werden'
     },
     ko:{
+      "Session duration":"학습 시간","Pause session":"학습 일시 정지","Catch-up · Reviews first":"다시 시작 · 복습 우선","One task may take longer than the selected time.":"한 과제에 선택한 시간보다 오래 걸릴 수 있습니다.","No scheduled work. Choose practice if desired.":"예정된 과제가 없습니다. 원하면 연습하세요.","Another session":"추가 학습",
       'Estimated time':'예상 시간','min · Estimated time':'분 · 예상 시간','No scheduled work':'예정된 과제 없음','Task progress':'과제 진행','Practice':'연습','Scripture':'성경 구절','Journey':'암송 여정','Today’s session':'오늘 학습','Start session':'학습 시작','Resume session':'학습 이어하기','Choose practice':'연습 선택','Last 7 days':'최근 7일','Review tasks':'복습 과제','Learning tasks':'학습 과제','Other practice':'추가 연습','Read & recall':'읽고 암송하기','Read the verse aloud with its reference, then look away and recall the opening phrase.':'성경 장절과 구절을 소리 내어 읽고, 보지 않고 첫 구절을 암송하세요.','Done':'완료','Placement check':'실력 확인','Pack assessments':'묶음 평가',
       'Today':'오늘','Study':'학습','Library':'구절','Verse library':'전체 60구절','Progress':'진행','Settings':'설정',
       'Private and offline':'개인용 · 오프라인','No account, network request, advertisement, or tracking. Export backups periodically.':'계정, 광고, 추적 없이 사용할 수 있습니다. 진행 상황은 정기적으로 백업하세요.','Saved locally':'기기에 저장됨',
@@ -91,6 +93,8 @@
     const lead=s.match(/^\s*/)?.[0]||'',trail=s.match(/\s*$/)?.[0]||'',core=s.slice(lead.length,s.length-trail.length),dict=D[l]||{};
     if(Object.hasOwn(dict,core))return lead+dict[core]+trail;
     let m;
+    if((m=core.match(/^(\d+) due tasks remain after this plan\.$/)))return lead+(l==='de'?m[1]+' fällige Aufgaben bleiben nach dieser Einheit.':'이 학습 후 복습 과제 '+m[1]+'개가 남습니다.')+trail;
+    if((m=core.match(/^(\d+) min$/)))return lead+m[1]+(l==='de'?' Min.':'분')+trail;
     if((m=core.match(/^([✓✔])\s*(.+)$/))){const body=tr(m[2],l);return lead+m[1]+' '+body.trim()+trail}
     if((m=core.match(/^(?:Pack|Paket|묶음)\s+([A-E])\s*[·:]\s*(.+)$/))){return lead+(l==='de'?'Paket ':'묶음 ')+m[1]+' · '+localizePack(m[2],l)+trail}
     if((m=core.match(/^(?:Pack|Paket|묶음)\s+([A-E])$/)))return lead+(l==='de'?'Paket ':'묶음 ')+m[1]+trail;
