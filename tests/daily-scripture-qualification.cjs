@@ -59,7 +59,7 @@ async function offline(browser,origin){
  try{
   const p=await c.newPage();await p.goto(origin);let f=await ready(p);
   await p.evaluate(()=>navigator.serviceWorker.ready);await p.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),null,{timeout:20000});
-  assert.ok((await p.evaluate(()=>caches.keys())).some(k=>k.startsWith('tms60-ds02-')));
+  assert.ok((await p.evaluate(()=>caches.keys())).some(k=>k.startsWith('tms60-ds03-')));
   await f.evaluate(()=>{state.progress[1].starred=true;save()});
   // Test genuine offline reload from installed worker and query-busted runtime.
   await c.setOffline(true);await p.reload();f=await ready(p);
@@ -141,6 +141,56 @@ async function durableSession(browser,origin){
   await f.evaluate(()=>clearSession());await p.reload();f=await ready(p);assert.equal(await f.evaluate(()=>hasActiveSession()),false);assert.equal(await f.evaluate(()=>state.events.length),n+1);ok('discard removes only session checkpoint and keeps completed attempt');
  }finally{await c.close()}
 }
+
+async function oralSession(browser,origin){
+ const c=await browser.newContext({viewport:{width:320,height:740},serviceWorkers:'block'});await seed(c);
+ await c.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+ try{
+  const p=await c.newPage();await p.goto(origin);let f=await ready(p);const errors=[];p.on('pageerror',e=>errors.push(e.message));
+  const prior=await f.evaluate(()=>{state=defaultState();state.settings.newPerDay=0;const q=state.progress[1],stamp=now();q.stage=6;q.wording={...defaultSchedule(),phase:'review',due:stamp-DAY,interval:7,reps:2,lastReviewed:stamp-8*DAY,lastScore:90};q.reference={...defaultSchedule(),phase:'review',due:stamp+DAY,interval:7,lastReviewed:stamp-6*DAY};save();renderAll();return {wording:q.wording,reference:q.reference,stage:q.stage,correct:q.correct}});
+  await f.locator('#view-home [data-action="start-guided"]').click();
+  assert.equal(await f.evaluate(()=>currentTask().oralFirst),true);
+  assert.equal(await f.locator('#view-study .ds-oral .verse-text').count(),0);
+  assert.equal(await f.locator('#view-study #typing-answer').count(),0);
+  assert.ok(await f.locator('[data-action="oral-reveal"]').evaluate(el=>el.getBoundingClientRect().height>=44));
+  assert.equal(await f.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await c.setOffline(true);await f.locator('[data-action="oral-reveal"]').click();await c.setOffline(false);
+  assert.equal(await f.locator('[data-action="oral-proof"]').count(),0);
+  const id=await f.evaluate(()=>currentTask().id);await p.reload();f=await ready(p);
+  assert.equal(await f.evaluate(()=>currentTask().id),id);await f.locator('#view-home [data-view="study"]').click();
+  assert.equal(await f.locator('#view-study .ds-oral .verse-text').count(),1);
+  await f.locator('[data-action="oral-rate"][data-rating="2"]').click();
+  const a=await f.evaluate(()=>({wording:state.progress[1].wording,reference:state.progress[1].reference,stage:state.progress[1].stage,correct:state.progress[1].correct,event:state.events.at(-1),oral:state.progress[1].oral,next:dsBuildPlan(5).tasks[0]}));
+  assert.deepEqual({wording:a.wording,reference:a.reference,stage:a.stage,correct:a.correct},prior);
+  assert.equal(a.event.source,'oral-self');assert.equal(a.event.score,null);assert.equal(a.event.objective,false);assert.equal(a.event.exact,false);assert.equal(a.oral.passes,1);assert.equal(Boolean(a.next.oralFirst),false);
+  ok('oral-first prompt, reveal reload, self-report provenance and unchanged verified schedules');
+  await f.evaluate(()=>{clearSession();startSingleVersePractice(1,'oral')});
+  await f.locator('[data-action="oral-hint"]').click();await f.locator('[data-action="oral-reveal"]').click();assert.equal(await f.locator('[data-action="oral-rate"][data-rating="2"]').isDisabled(),true);
+  await f.locator('[data-action="oral-rate"][data-rating="1"]').click();
+  await f.locator('[data-action="oral-phrase"]').first().click();await f.locator('[data-action="oral-repair-hide"]').click();assert.equal(await f.locator('#view-study .ds-oral .verse-text').count(),0);
+  await p.reload();f=await ready(p);await f.locator('#view-home [data-view="study"]').click();assert.equal(await f.locator('[data-action="oral-repair-reveal"]').count(),1);
+  await f.locator('[data-action="oral-repair-reveal"]').click();const n=await f.evaluate(()=>state.events.length);
+  await f.evaluate(()=>{window.originalSetItem=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k===KEY)throw Object.assign(new Error('fixture quota'),{name:'QuotaExceededError'});return window.originalSetItem.call(this,k,v)}});
+  await f.locator('[data-action="oral-finish"]').click();assert.equal(await f.evaluate(()=>state.events.length),n);assert.equal(await f.evaluate(()=>session.index),0);
+  await f.evaluate(()=>{Storage.prototype.setItem=window.originalSetItem});await f.locator('[data-action="oral-finish"]').click();
+  const b=await f.evaluate(()=>({event:state.events.at(-1),count:state.events.length,oral:state.progress[1].oral,wording:state.progress[1].wording,reference:state.progress[1].reference,merged:mergeStates(state,state).progress[1]}));
+  assert.equal(b.count,n+1);assert.equal(b.event.source,'oral-repair');assert.equal(b.event.assisted,true);assert.equal(b.event.hintUsed,true);assert.equal(b.event.score,null);assert.equal(b.oral.passes,1);assert.deepEqual(b.wording,prior.wording);assert.deepEqual(b.reference,prior.reference);assert.deepEqual(b.merged.oral,b.oral);
+  await p.reload();f=await ready(p);assert.equal(await f.evaluate(()=>state.events.length),n+1);
+  ok('hinted partial phrase repair, hidden draft reload, failed atomic save and single credit');
+  await f.evaluate(()=>{clearSession();state.progress[1].oral.lastReviewed=0;save();startSession('guided')});
+  await f.locator('[data-action="oral-proof"]').click();assert.equal(await f.locator('#typing-answer').count(),1);assert.equal(await f.locator('[data-action="oral-reveal"]').count(),0);
+  await p.reload();f=await ready(p);await f.locator('#view-home [data-view="study"]').click();assert.equal(await f.locator('#typing-answer').count(),1);
+  await f.locator('#typing-answer').fill(await f.evaluate(()=>currentVerse().text));await f.locator('[data-action="check-typing"]').click();await f.locator('[data-action="rate"][data-rate="2"]').click();
+  const proof=await f.evaluate(()=>({event:state.events.at(-1),wording:state.progress[1].wording}));
+  assert.equal(proof.event.objective,true);assert.equal(proof.event.exact,true);assert.equal(proof.event.score,100);assert.ok(proof.wording.due>prior.wording.due);
+  ok('deliberate unaided exact proof survives reload and advances the existing verified schedule');
+  await f.evaluate(()=>{clearSession();startSingleVersePractice(2,'oral')});await f.locator('[data-action="oral-reveal"]').click();await f.locator('[data-action="oral-rate"][data-rating="2"]').click();assert.equal(await f.evaluate(()=>state.progress[2].stage),0);
+  const unchanged=await f.evaluate(()=>{clearSession();const before=JSON.stringify(state.progress);const count=state.events.length;startSession('flashcards',{filter:'all',limit:1,shuffle:false});return {before,count}});await f.locator('[data-action="reveal"]').click();await f.locator('[data-action="flashcard-next"]').click();assert.equal(await f.evaluate(()=>JSON.stringify(state.progress)),unchanged.before);assert.equal(await f.evaluate(()=>state.events.length),unchanged.count);
+  ok('unseen oral practice cannot advance the curriculum; existing review-only flashcards remain non-scoring');
+  assert.deepEqual(errors,[]);
+ }finally{await c.close()}
+}
+
 async function account(browser,origin){
  const c=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});await seed(c,true);
  await c.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin!==origin)return r.abort();if(u.pathname.endsWith('/vendor/supabase-2.116.0.js'))return r.fulfill({contentType:'text/javascript',body:fakeVendor});return r.continue()});
@@ -185,4 +235,4 @@ async function account(browser,origin){
   assert.deepEqual(errors,[]);
  }finally{await c.close()}
 }
-(async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;let browser;try{browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox']});await offline(browser,origin);await updateWorker(browser,origin);await account(browser,origin);await durableSession(browser,origin);console.log('Qualification passed',checks.length)}finally{await browser?.close();server.close()}})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;let browser;try{browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox']});if(!process.argv.includes("--oral-only")){await offline(browser,origin);await updateWorker(browser,origin);await account(browser,origin);await durableSession(browser,origin)}await oralSession(browser,origin);console.log('Qualification passed',checks.length)}finally{await browser?.close();server.close()}})().catch(e=>{console.error(e);process.exitCode=1});
