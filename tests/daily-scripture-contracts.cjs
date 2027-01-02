@@ -51,6 +51,18 @@ if(!baseline){
   run('session.exercise={oralRevealed:true}');assert.doesNotMatch(run('renderExercise(currentTask(),currentVerse())'),/oral-proof/);
   run('session.exercise={oralRevealed:true,oralRating:1,oralPhrase:0,oralRepairStage:"hidden"}');assert.doesNotMatch(run('renderExercise(currentTask(),currentVerse())'),/class="verse-text"/);
  });
+ check('Journey map covers 60 canonical IDs and distinguishes unverified, exact and spaced proof',()=>{
+  run('state=defaultState();session=emptySession();state.progress[2].stage=1;state.progress[3].stage=6;state.progress[4].stage=6;state.progress[5].stage=6;state.progress[5].wording.interval=21;state.progress[5].reference.interval=14;state.progress[5].reference.reps=3;for(const [id,days] of [[4,1],[5,16],[5,8],[5,0]]){const stamp=now()-days*DAY;state.events.push({verseId:id,timestamp:stamp,dimension:"wording",mode:"typing",objective:true,exact:true,score:100,assisted:false,hintUsed:false,scheduledDue:stamp})}for(const days of [16,8,0])state.events.push({verseId:5,timestamp:now()-days*DAY,dimension:"reference",mode:"reference",objective:true,exact:true,score:100,assisted:false,hintUsed:false})');
+  const before=json('state'),facts=json('VERSES.slice(0,5).map(dsJourneyFacts)');
+  assert.deepEqual(facts.map(f=>f.status),['unseen','learning','known','established','stable']);assert.equal(facts[4].ref,'Verified');assert.equal(facts[2].ref,'Not started');
+  const markup=run('dsJourneyOverview()');assert.equal((markup.match(/data-action="journey-verse"/g)||[]).length,60);assert.equal((markup.match(/class="ds-map-pack"/g)||[]).length,5);assert.deepEqual(json('state'),before);
+ });
+ check('all twelve pilot cards have three localized original fields and are gated by completed practice',()=>{
+  const cards=json('DS_CONTEXT_V1');assert.deepEqual(cards.map(c=>c.id),Array.from({length:12},(_,i)=>i+1));for(const c of cards){assert.ok(c.passage&&c.related.length===2);for(const lang of ['en','de','ko'])assert.ok(c[lang].length===3&&c[lang].every(x=>typeof x==='string'&&x.length>20))}
+  run('state=defaultState();session=emptySession()');assert.equal(run('dsContextAllowed(1)'),false);run('state.progress[1].attempts=1');assert.equal(run('dsContextAllowed(1)'),true);assert.equal(run('dsContextAllowed(13)'),false);
+  run('session.tasks=[{id:"test",verseId:1}];session.index=0');assert.equal(run('dsContextAllowed(1)'),false);assert.equal(run('dsContextOpportunity()'),'');assert.equal(run('dsJourneyOpen(1)'),false);assert.equal(run('dsContextOpen(1)'),false);
+  run('session.index=1;session.results=[{verseId:1}]');assert.match(run('dsContextOpportunity()'),/data-action="context-open"/);
+ });
  check('no forced extra practice when all 60 are current',()=>{run('state=defaultState();for(const v of VERSES){const p=state.progress[v.id];p.stage=6;p.wording.phase=p.reference.phase="review";p.wording.due=p.reference.due=now()+DAY}');assert.equal(run('dsBuildPlan(5).tasks.length'),0)});
  check('fresh quick profile explains the indivisible task and daily new quota is respected',()=>{run('state=defaultState()');assert.equal(run('dsBuildPlan(1).overBudget'),true);run('activityToday().newIntroduced=state.settings.newPerDay');assert.equal(run('dsBuildPlan(5).tasks.length'),0)});
 }
