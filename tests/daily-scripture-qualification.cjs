@@ -59,7 +59,7 @@ async function offline(browser,origin){
  try{
   const p=await c.newPage();await p.goto(origin);let f=await ready(p);
   await p.evaluate(()=>navigator.serviceWorker.ready);await p.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),null,{timeout:20000});
-  assert.ok((await p.evaluate(()=>caches.keys())).some(k=>k.startsWith('tms60-ds01-')));
+  assert.ok((await p.evaluate(()=>caches.keys())).some(k=>k.startsWith('tms60-ds02-')));
   await f.evaluate(()=>{state.progress[1].starred=true;save()});
   // Test genuine offline reload from installed worker and query-busted runtime.
   await c.setOffline(true);await p.reload();f=await ready(p);
@@ -108,6 +108,39 @@ async function updateWorker(browser,origin){
   ok('complete PWA update waits for clients and activates with preserved progress');
  }finally{releaseMode='original';await c.close()}
 }
+async function durableSession(browser,origin){
+ const c=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});await seed(c);
+ await c.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+ try{
+  let p=await c.newPage();await p.goto(origin);let f=await ready(p);
+  await f.evaluate(()=>{state.settings.activePerSession=4;state.settings.newPerDay=0;for(const id of [1,2]){state.progress[id].stage=5;state.progress[id].wording.phase='learning';state.progress[id].wording.due=now()}save();renderAll()});
+  await f.locator('[data-action="daily-profile"][data-minutes="15"]').click();
+  await f.locator('#view-home [data-action="start-guided"]').click();
+  const ids=await f.evaluate(()=>session.tasks.map(t=>t.id));assert.equal(ids.length,2);
+  const target=await f.evaluate(()=>currentVerse().text);await f.locator('#typing-answer').fill(target.slice(0,12));
+  await p.reload();f=await ready(p);assert.deepEqual(await f.evaluate(()=>session.tasks.map(t=>t.id)),ids);
+  assert.equal(await f.evaluate(()=>dsProfile()),15);await f.locator('#view-home [data-view="study"]').click();
+  assert.equal(await f.locator('#typing-answer').inputValue(),target.slice(0,12));ok('reload preserves exact plan, profile and partially typed draft');
+  await f.locator('#typing-answer').fill(target);await f.locator('[data-action="check-typing"]').click();
+  await p.reload();f=await ready(p);await f.locator('#view-home [data-view="study"]').click();
+  assert.equal(await f.evaluate(()=>session.exercise.checked),true);
+  const n=await f.evaluate(()=>state.events.length);
+  await f.evaluate(()=>{window.originalSetItem=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k===KEY)throw Object.assign(new Error('fixture quota'),{name:'QuotaExceededError'});return window.originalSetItem.call(this,k,v)}});
+  await f.locator('[data-action="rate"][data-rate="2"]').click();
+  assert.equal(await f.evaluate(()=>state.events.length),n);assert.equal(await f.evaluate(()=>session.index),0);
+  await f.evaluate(()=>{Storage.prototype.setItem=window.originalSetItem});await f.locator('[data-action="rate"][data-rate="2"]').click();
+  await f.waitForFunction(()=>session.index===1);assert.equal(await f.evaluate(()=>state.events.length),n+1);
+  await p.reload();f=await ready(p);assert.equal(await f.evaluate(()=>session.index),1);assert.equal(await f.evaluate(()=>state.events.length),n+1);
+  await f.locator('#view-home [data-view="study"]').click();assert.equal(await f.evaluate(()=>currentTask().id),ids[1]);
+  ok('checked answer, failed save rollback and atomic attempt position survive reload exactly once');
+  await f.locator('#typing-answer').fill('partial');await f.locator('[data-action="pause-daily-session"]').click();
+  await f.waitForFunction(()=>document.documentElement.dataset.view==='home');assert.equal(await f.evaluate(()=>hasActiveSession()),true);
+  await f.evaluate(()=>switchView('library'));assert.equal(await f.evaluate(()=>document.documentElement.dataset.view),'study');
+  await f.locator('[data-action="pause-daily-session"]').click();await f.locator('#view-home [data-view="study"]').click();
+  assert.equal(await f.locator('#typing-answer').inputValue(),'partial');ok('pause returns to Today without revealing protected Scripture; resume retains draft');
+  await f.evaluate(()=>clearSession());await p.reload();f=await ready(p);assert.equal(await f.evaluate(()=>hasActiveSession()),false);assert.equal(await f.evaluate(()=>state.events.length),n+1);ok('discard removes only session checkpoint and keeps completed attempt');
+ }finally{await c.close()}
+}
 async function account(browser,origin){
  const c=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});await seed(c,true);
  await c.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin!==origin)return r.abort();if(u.pathname.endsWith('/vendor/supabase-2.116.0.js'))return r.fulfill({contentType:'text/javascript',body:fakeVendor});return r.continue()});
@@ -152,4 +185,4 @@ async function account(browser,origin){
   assert.deepEqual(errors,[]);
  }finally{await c.close()}
 }
-(async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;let browser;try{browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox']});await offline(browser,origin);await updateWorker(browser,origin);await account(browser,origin);console.log('Qualification passed',checks.length)}finally{await browser?.close();server.close()}})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;let browser;try{browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox']});await offline(browser,origin);await updateWorker(browser,origin);await account(browser,origin);await durableSession(browser,origin);console.log('Qualification passed',checks.length)}finally{await browser?.close();server.close()}})().catch(e=>{console.error(e);process.exitCode=1});
