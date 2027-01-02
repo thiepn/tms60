@@ -33,6 +33,14 @@ function referenceLeak(){
  if(baseline)console.log('REPRODUCED reference question exposes answer in placeholder');
 }
 if(baseline)referenceLeak();else check('reference exercise does not include actual reference in its question',referenceLeak);
+if(!baseline){
+ check('adaptive plans respect all three budgets, retain due remainder and never change progress',()=>{
+  run('state=defaultState();session=emptySession();for(const v of VERSES){const p=state.progress[v.id];p.stage=6;p.wording.phase=p.reference.phase="review";p.wording.due=p.reference.due=now()-2*DAY}');
+  const before=json('state');for(const n of [1,5,15]){const p=json('dsBuildPlan('+n+')');assert.equal(p.dueTotal,120);assert.equal(p.remainder,120-p.tasks.length);assert.ok(p.seconds<=n*60||p.tasks.length===1&&p.overBudget);assert.equal(new Set(p.tasks.map(t=>t.verseId+":"+t.dimension)).size,p.tasks.length);const q=json('dsBuildPlan('+n+')');assert.deepEqual(q.tasks.map(t=>[t.verseId,t.dimension]),p.tasks.map(t=>[t.verseId,t.dimension]))}assert.deepEqual(json('state'),before);
+ });
+ check('no forced extra practice when all 60 are current',()=>{run('state=defaultState();for(const v of VERSES){const p=state.progress[v.id];p.stage=6;p.wording.phase=p.reference.phase="review";p.wording.due=p.reference.due=now()+DAY}');assert.equal(run('dsBuildPlan(5).tasks.length'),0)});
+ check('fresh quick profile explains the indivisible task and daily new quota is respected',()=>{run('state=defaultState()');assert.equal(run('dsBuildPlan(1).overBudget'),true);run('activityToday().newIntroduced=state.settings.newPerDay');assert.equal(run('dsBuildPlan(5).tasks.length'),0)});
+}
 async function race(){const source=read('account-sync.js'),fn=source.slice(source.indexOf('  async function runSyncAttempt'),source.indexOf('  async function performSync'));const cx=vm.createContext({console,structuredClone});vm.runInContext(`let state={events:['initial']},KEY='esv',active=false,pendingAutoSync=false;const sanitizeState=x=>structuredClone(x),hasActiveSession=()=>active,validateRemoteState=x=>x.state,mergeStates=(a,b)=>({events:[...new Set([...a.events,...b.events])]}),persistMergedLocal=x=>{state=x},pullRemote=async()=>{state.events.push('in-flight');return {revision:1,state:{events:['remote']}}},updateRemoteCas=async()=>2; `+fn,cx);await vm.runInContext('runSyncAttempt("user",()=>true)',cx);const got=vm.runInContext('state.events',cx);assert.equal(got.includes('in-flight'),!baseline);console.log(baseline?'REPRODUCED stale local merge loses in-flight attempt':'PASS sync merge retains in-flight attempt');if(!baseline)passed++;}
 async function cacheFailure(){
  const handlers={},stores=new Map([['tms60-previous',new Map()]]),url='https://fixture.invalid/sw.js',missing='/ux-patch-core.js';let skipped=false;
