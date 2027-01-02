@@ -59,7 +59,7 @@ async function offline(browser,origin){
  try{
   const p=await c.newPage();await p.goto(origin);let f=await ready(p);
   await p.evaluate(()=>navigator.serviceWorker.ready);await p.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),null,{timeout:20000});
-  assert.ok((await p.evaluate(()=>caches.keys())).some(k=>k.startsWith('tms60-ds03-')));
+  assert.ok((await p.evaluate(()=>caches.keys())).some(k=>k.startsWith('tms60-ds04-')));
   await f.evaluate(()=>{state.progress[1].starred=true;save()});
   // Test genuine offline reload from installed worker and query-busted runtime.
   await c.setOffline(true);await p.reload();f=await ready(p);
@@ -191,6 +191,62 @@ async function oralSession(browser,origin){
  }finally{await c.close()}
 }
 
+
+async function journeySession(browser,origin){
+ const c=await browser.newContext({viewport:{width:320,height:740},serviceWorkers:'block'});await seed(c);
+ await c.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+ try{
+  const p=await c.newPage();await p.goto(origin);let f=await ready(p);const errors=[];p.on('pageerror',e=>errors.push(e.message));
+  await f.evaluate(()=>{state=defaultState();state.progress[2].stage=1;state.progress[3].stage=6;state.progress[3].wording.phase='review';state.progress[3].wording.due=now();state.progress[4].stage=6;state.progress[4].oral={attempts:1,passes:1,lastReviewed:now()};state.progress[4].attempts=1;for(const d of [0,2,4]){state.activity[localDayKey(now()-d*DAY)]={reviews:1,correct:0,minutes:1,newIntroduced:0}}save();renderAll();switchView('progress')});
+  const cells=f.locator('.ds-map-cell');assert.equal(await cells.count(),60);assert.equal(await f.locator('.ds-map-pack').count(),5);
+  assert.deepEqual(await cells.evaluateAll(xs=>xs.map(x=>Number(x.dataset.id))),Array.from({length:60},(_,i)=>i+1));
+  assert.equal(await f.locator('.ds-map-cell[data-id="3"]').getAttribute('data-status'),'known');
+  assert.ok(await cells.evaluateAll(xs=>xs.every(x=>{const b=x.getBoundingClientRect();return b.width>=44&&b.height>=44})));
+  assert.equal(await f.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  assert.equal(await f.locator('.ds-journey-week .ds-day.done').count(),3);
+  const before=await f.evaluate(()=>JSON.stringify([state.progress,state.events,state.activity,state.assessments]));
+  await f.locator('[data-action="journey-verse"][data-id="3"]').click();assert.match(await f.locator('.ds-evidence-list').innerText(),/Unverified wording/);
+  assert.match(await f.locator('.ds-evidence-list').innerText(),/Reference status/);await f.locator('[data-action="journey-scripture"]').click();
+  assert.equal(await f.evaluate(()=>document.documentElement.dataset.view),'library');
+  assert.equal(await f.locator('[data-action="toggle-verse"][data-id="3"]').getAttribute('aria-expanded'),'true');
+  assert.equal(await f.evaluate(()=>JSON.stringify([state.progress,state.events,state.activity,state.assessments])),before);
+  ok('60-cell mobile Journey, accurate manual status, weekly evidence and read-only scripture navigation');
+  // An actual completed learning task creates an optional context affordance.
+  await f.evaluate(()=>{state=defaultState();save();clearSession();switchView('home')});
+  assert.equal(await f.evaluate(()=>dsContextAllowed(1)),false);
+  await f.locator('#view-home [data-action="start-guided"]').click();
+  assert.equal(await f.locator('[data-action="context-open"]').count(),0);
+  await f.locator('#complete-learn').click();await f.waitForFunction(()=>!hasActiveSession());
+  const after=await f.evaluate(()=>JSON.stringify([state.progress,state.events,state.activity,state.assessments]));
+  await c.setOffline(true);await f.locator('.ds-context-opportunity [data-action="context-open"][data-id="1"]').click();
+  assert.match(await f.locator('.ds-context-body').innerText(),/Literary context/);
+  assert.match(await f.locator('.ds-context-body').innerText(),/Reflection/);
+  assert.equal(await f.locator('.ds-context-body').innerText().then(t=>f.evaluate(x=>x.includes(VERSES[0].text),t)),false);
+  await f.locator('#modal-root [data-action="close-modal"]').click();
+  assert.equal(await f.evaluate(()=>JSON.stringify([state.progress,state.events,state.activity,state.assessments])),after);
+  await c.setOffline(false);ok('post-study context is optional, works offline and never writes learner evidence');
+  // Context language follows the UI setting, without touching edition text.
+  for(const lang of ['de','ko']){
+   await f.evaluate(()=>switchView('settings'));await f.waitForFunction(()=>document.querySelectorAll('#ui-language-select').length===1);await f.locator('#ui-language-select').selectOption(lang);await f.waitForFunction(l=>top.localStorage.getItem('tms60-ui-language-v1')===l,lang);await f.waitForTimeout(120);assert.equal(await f.locator('#ui-language-select').count(),1);await f.evaluate(()=>switchView('study'));
+   await f.locator('.ds-context-opportunity [data-action="context-open"][data-id="1"]').click();
+   const prose=await f.locator('.ds-context-body').innerText();assert.ok(lang==='de'?prose.includes('Paulus beschreibt'):prose.includes('바울은'));
+   await f.locator('#modal-root [data-action="close-modal"]').click();
+  }
+  await f.evaluate(()=>switchView('settings'));await f.waitForFunction(()=>document.querySelectorAll('#ui-language-select').length===1);await f.locator('#ui-language-select').selectOption('en');await f.evaluate(()=>{switchView('progress');dsJourneyOpen(1);startSingleVersePractice(1,'reference')});
+  assert.equal(await f.locator('#modal-root .ds-evidence-list').count(),0);assert.equal(await f.locator('#view-progress .ds-map-cell').count(),0);
+  assert.equal(await f.locator('#view-library .verse-item').count(),0);
+  assert.equal(await f.evaluate(()=>dsContextOpen(1)),false);assert.equal(await f.evaluate(()=>dsJourneyOpen(1)),false);
+  assert.equal(await f.locator('#reference-answer').count(),1);
+  assert.equal(await f.evaluate(()=>document.querySelector('#view-study').innerText.includes(currentVerse().reference)),false);
+  ok('three context languages and active reference protection, including stale modal and hidden DOM removal');
+  await f.evaluate(()=>{clearSession();switchView('progress')});
+  for(const width of [375,390,412,1280]){await p.setViewportSize({width,height:844});await f.evaluate(()=>renderProgress());assert.equal(await f.locator('.ds-map-cell').count(),60);assert.ok(await f.locator('.ds-map-cell').evaluateAll(xs=>xs.every(x=>{const b=x.getBoundingClientRect();return b.width>=44&&b.height>=44})));assert.equal(await f.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)}
+  await f.locator('.ds-journey-diagnostics summary').click();assert.equal(await f.locator('.ds-journey-diagnostics').getAttribute('open'),'');
+  assert.equal(await f.locator('.ds-journey-diagnostics .history').count(),1);assert.equal(await f.locator('.ds-journey-diagnostics .forecast-grid').count(),1);assert.equal(await f.locator('.ds-journey-diagnostics [data-action="export-csv"]').count(),1);
+  ok('Journey touch target sizes at 320–412 and desktop; existing advanced diagnostics retained');
+  assert.deepEqual(errors,[]);
+ }finally{await c.close()}
+}
 async function account(browser,origin){
  const c=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});await seed(c,true);
  await c.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin!==origin)return r.abort();if(u.pathname.endsWith('/vendor/supabase-2.116.0.js'))return r.fulfill({contentType:'text/javascript',body:fakeVendor});return r.continue()});
@@ -235,4 +291,4 @@ async function account(browser,origin){
   assert.deepEqual(errors,[]);
  }finally{await c.close()}
 }
-(async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;let browser;try{browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox']});if(!process.argv.includes("--oral-only")){await offline(browser,origin);await updateWorker(browser,origin);await account(browser,origin);await durableSession(browser,origin)}await oralSession(browser,origin);console.log('Qualification passed',checks.length)}finally{await browser?.close();server.close()}})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;let browser;try{browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox']});if(!process.argv.includes("--journey-only")){if(!process.argv.includes("--oral-only")){await offline(browser,origin);await updateWorker(browser,origin);await account(browser,origin);await durableSession(browser,origin)}await oralSession(browser,origin)}if(!process.argv.includes("--oral-only"))await journeySession(browser,origin);console.log('Qualification passed',checks.length)}finally{await browser?.close();server.close()}})().catch(e=>{console.error(e);process.exitCode=1});
